@@ -87,3 +87,5 @@ table.dt th:first-child,table.dt td:first-child{text-align:left}table.dt th{colo
 .loadmsg{color:rgba(255,255,255,.85);margin:6px 4px 12px;font-size:14px}
 .sr{position:absolute;left:-9999px}
 .gauge{display:block;margin:0 auto;max-width:300px}
+
+.nl{color:#fff;text-decoration:none;font-weight:600}.nl:hover{text-decoration:underline;color:#9cc9ff}.hl small b{font-weight:700}

@@ -212,6 +212,11 @@ function fundIndexExtras(d) {
 }
 
 /* ───────── Matriz 2: Manía ───────── */
+const kindTag = x => x.kind === 'rumor' ? '<b style="color:#ffb35c">⚠ Rumor / sin confirmar</b>' : x.kind === 'confirmado' ? `<b style="color:#2fd25a">✓ Confirmado · ${x.n_outlets} medios</b>` : x.kind === 'reportado' ? `<b style="color:#c9d2e0">${x.n_outlets === 1 ? 'Un solo medio principal' : 'Reportado · ' + x.n_outlets + ' medios'}</b>` : `<b style="color:#c9d2e0">${x.n_outlets} ${x.n_outlets === 1 ? 'medio' : 'medios'} la reportan</b>`;
+const toneLbl = t => t > .08 ? 'positivo' : t < -.08 ? 'negativo' : 'neutral';
+const newsList = (items, empty) => items.length ? items.map((x, i) => `<div class="hl"><div class="pip" style="background:${x.tone > .08 ? C.green : x.tone < -.08 ? C.red : C.grey}" title="${toneLbl(x.tone)}"></div><div>
+  ${x.link ? `<a href="${esc(x.link)}" target="_blank" rel="noopener noreferrer" class="nl">${esc(x.title)}</a>` : esc(x.title)}
+  <small>${esc(x.source)}${x.major ? ' · <b>medio principal</b>' : ''} · ${esc(x.when)}${x.n_outlets != null ? ' · ' + kindTag(x) : ''} · tono ${toneLbl(x.tone)}</small></div></div>`).join('') : `<div class="sub">${empty}</div>`;
 function renderMania(d) {
   const el = $('#s-mania'), fg = d.fear_greed, nw = d.news, f = nw.fomo;
   let h = head(2, 'Manía', 'Sentimiento, narrativa y atención') + `<div class="grid">
@@ -223,12 +228,14 @@ function renderMania(d) {
     ${tile('c3', 'FOMO en titulares', pct(f.rate, 0), 'Titulares con lenguaje de euforia', f.rate > .2 ? 'bad' : f.rate > .1 ? 'warn' : 'good', f.rate > .2 ? '✕ Alto' : f.rate > .1 ? '! Moderado' : '✓ Bajo')}
     ${tile('c3', 'Lenguaje de miedo', pct(f.fear_rate, 0), 'Titulares con pánico/caída', 'neutral')}
     ${tile('c3', 'Repetición', pct(nw.repetition, 0), 'Titulares que recuentan la misma historia', nw.repetition > .35 ? 'warn' : 'good', nw.repetition > .35 ? '! Saturación' : '✓ Normal')}
-    ${tile('c3', 'Culto al CEO', pct(nw.ceo.share, 0), 'Titulares con un CEO-estrella', nw.ceo.share > .12 ? 'warn' : 'good', nw.ceo.share > .12 ? '! Alto' : '✓ Bajo')}
+    ${tile('c3', 'Visibilidad mediática', pct(nw.visibility.share, 0), 'Titulares de prensa principal con figuras clave', nw.visibility.share > .12 ? 'warn' : 'good', nw.visibility.share > .12 ? '! Alta' : '✓ Baja')}
     <div class="card glass c6"><h3>Tendencia del día</h3><div class="sub">Términos más repetidos en los titulares de las últimas 24-30 h</div><div class="chipset">${nw.trending.map(t => `<span>${esc(t.term)}<i>${t.count}</i></span>`).join('') || '<span>Sin datos</span>'}</div>
       <h3 style="margin-top:18px">Lenguaje de FOMO detectado</h3><div class="sub">Expresiones con más apariciones</div><div class="chipset">${f.terms.map(t => `<span>${esc(t[0])}<i>${t[1]}</i></span>`).join('') || '<span>Ninguna destacada</span>'}</div>
       <h3 style="margin-top:18px">Lenguaje de miedo detectado</h3><div class="sub">Expresiones de pánico o caída</div><div class="chipset">${f.fear_terms.map(t => `<span>${esc(t[0])}<i>${t[1]}</i></span>`).join('') || '<span>Ninguna destacada</span>'}</div></div>
-    <div class="card glass c6"><h3>Titulares más cargados del día</h3><div class="sub">Los de mayor intensidad emocional</div>${nw.headlines.map(x => `<div class="hl"><div class="pip" style="background:${x.tone > .08 ? C.green : x.tone < -.08 ? C.red : C.grey}" title="${x.tone > .08 ? 'positivo' : x.tone < -.08 ? 'negativo' : 'neutral'}"></div><div>${esc(x.title)}<small>${esc(x.source)} · ${esc(x.when)} · tono ${x.tone > 0 ? '+' : ''}${num(x.tone, 2)} ${x.tone > .08 ? '(positivo)' : x.tone < -.08 ? '(negativo)' : '(neutral)'}</small></div></div>`).join('')}</div>
-    ${card('c8', 'ch-ceo', 'Culto al CEO · visibilidad en las últimas 24 h', 'Titulares por CEO (tope de 100 por límite del feed)' + (nw.ceo.company_ceo ? ` · incluye al CEO de la empresa (${esc(nw.ceo.company_ceo)})` : ''), 300)}
+    <div class="card glass c6"><h3>Titulares más cargados del día</h3><div class="sub">Los de mayor intensidad emocional</div>${newsList(nw.headlines, 'Sin datos')}</div>
+    <div class="card glass c6"><h3>📰 Noticias más importantes · prensa principal</h3><div class="sub">Reuters, Bloomberg, WSJ, FT, CNBC, NYT, AP, MarketWatch… ordenadas por cobertura y relevancia</div>${newsList(nw.top_stories, 'Sin noticias destacadas ahora mismo')}</div>
+    <div class="card glass c6"><h3>🚨 Noticias y rumores más alarmantes</h3><div class="sub">Lenguaje de alarma + tono negativo. «Rumor» = fuente única o lenguaje condicional; «Confirmado» = 3+ medios, alguno principal</div>${newsList(nw.alarming, 'Sin noticias alarmantes relevantes')}</div>
+    ${card('c8', 'ch-ceo', 'Visibilidad mediática · últimas 24 h', 'Historias distintas por figura (sin réplicas), separadas por prensa principal y otros medios' + (nw.visibility.company_ceo ? ` · incluye al CEO de la empresa (${esc(nw.visibility.company_ceo)})` : ''), 330)}
     <div class="card glass c4"><h3>Termómetro de manía</h3><div class="sub">Mezcla de los 5 factores · 100 = euforia</div><div style="display:grid;place-items:center;padding:8px 0">${ring(d.score, ringColor('mania', d.score), 150).replace('viewBox="0 0 56 56"', 'viewBox="0 0 56 56" width="150" height="150"')}</div>
       <div style="text-align:center;font-weight:800;font-size:18px">${esc(d.label)}</div>
       <div class="legendrow" style="justify-content:center">${Object.entries(d.components).map(([k, v]) => `<span>${esc(k)}: <b style="color:#fff">${v == null ? '–' : Math.round(v)}</b></span>`).join('')}</div></div>
@@ -246,9 +253,12 @@ function renderMania(d) {
     { label: nw.subject, data: dts.map((x, i) => ({ x, y: ts.subject[i] })), borderColor: C.orange, backgroundColor: C.orange, pointRadius: 4, pointBorderColor: '#161b26', pointBorderWidth: 2, spanGaps: true, tension: .25 }] },
     options: { crosshair: true, interaction: { mode: 'index', intersect: false }, scales: { x: { type: 'linear', min: dts[0] - 4e7, max: dts[dts.length - 1] + 4e7, ticks: { stepSize: 864e5, callback: v => dfmt(v) }, grid: { color: GRID } }, y: yAxis('', { suggestedMin: -.4, suggestedMax: .4 }) },
       plugins: { tooltip: { callbacks: { title: tipTitleTime, label: c => `${c.dataset.label}: ${c.parsed.y > 0 ? '+' : ''}${num(c.parsed.y, 2)} (${(c.datasetIndex ? ts.subject_n : ts.market_n)[c.dataIndex]} titulares)` } } } } }, v => num(v, 2));
-  const rows = nw.ceo.rows;
-  mk('ch-ceo', { type: 'bar', data: { labels: rows.map(r => r.name), datasets: [{ label: 'Titulares 24 h', data: rows.map(r => r.n24h), backgroundColor: rows.map(r => r.is_company_ceo ? C.orange : C.blue), borderRadius: 4, borderSkipped: 'left', barThickness: 16 }] },
-    options: { indexAxis: 'y', scales: { x: { grid: { color: GRID }, max: 105 }, y: { grid: { display: false } } }, plugins: { legend: { display: false }, tooltip: { callbacks: { label: c => `${c.parsed.x >= 100 ? '100+' : c.parsed.x} titulares · tono ${rows[c.dataIndex].tone == null ? 'n/d' : (rows[c.dataIndex].tone > 0 ? '+' : '') + num(rows[c.dataIndex].tone, 2)}`, afterLabel: c => rows[c.dataIndex].top ? '“' + rows[c.dataIndex].top.slice(0, 70) + '…”' : '' } } } } });
+  const rows = nw.visibility.rows;
+  mk('ch-ceo', { type: 'bar', data: { labels: rows.map(r => r.name), datasets: [
+      { label: 'Prensa principal', data: rows.map(r => r.n_major), backgroundColor: C.blue, borderRadius: 4, borderSkipped: false, barThickness: 16, stack: 's' },
+      { label: 'Otros medios', data: rows.map(r => r.n_other), backgroundColor: C.orange, borderRadius: 4, borderSkipped: false, barThickness: 16, stack: 's' }] },
+    options: { indexAxis: 'y', interaction: { mode: 'index', intersect: false }, scales: { x: { stacked: true, grid: { color: GRID }, title: { display: true, text: 'Historias distintas en 24 h', color: TXT } }, y: { stacked: true, grid: { display: false } } },
+      plugins: { tooltip: { callbacks: { label: c => `${c.dataset.label}: ${c.parsed.x}`, afterBody: i => { const r = rows[i[0].dataIndex]; return [`Tono: ${r.tone == null ? 'n/d' : (r.tone > 0 ? '+' : '') + num(r.tone, 2)}`, r.top ? '“' + r.top.slice(0, 70) + '…”' : '']; } } } } } });
 }
 const fgLabel = v => v < 25 ? 'Miedo extremo' : v < 45 ? 'Miedo' : v < 55 ? 'Neutral' : v < 75 ? 'Codicia' : 'Codicia extrema';
 
