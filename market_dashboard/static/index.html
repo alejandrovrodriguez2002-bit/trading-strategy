@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MarketWeather · El clima del mercado</title>
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body data-sky="cloud">
+<div class="bg-orb o1"></div><div class="bg-orb o2"></div>
+<header class="top">
+  <div class="brand"><svg viewBox="0 0 48 48" width="30" height="30" aria-hidden="true"><circle cx="19" cy="19" r="8" fill="#f6c453"/><g stroke="#f6c453" stroke-width="2.5" stroke-linecap="round"><path d="M19 4v4M19 30v4M4 19h4M30 19h4M8.4 8.4l2.8 2.8M26.8 26.8l2.8 2.8M8.4 29.6l2.8-2.8M26.8 11.2l2.8-2.8"/></g><path d="M16 38a8 8 0 0 1 2-15.7A10 10 0 0 1 37 25a6.5 6.5 0 0 1-1 13z" fill="#e8eef9"/></svg><span>MarketWeather</span></div>
+  <form id="f" class="search" autocomplete="off">
+    <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><circle cx="11" cy="11" r="7" fill="none" stroke="currentColor" stroke-width="2"/><path d="M20 20l-4-4" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+    <input id="q" type="text" placeholder="Escribe un índice o empresa: S&P 500, Nasdaq, Dow, AAPL, Tesla…" aria-label="Índice o empresa" autofocus>
+    <button type="submit">Analizar</button>
+  </form>
+</header>
+
+<main>
+  <section id="welcome" class="welcome">
+    <h1>El clima del mercado,<br>en un vistazo.</h1>
+    <p>Fundamentales · Manía · Momentum — con datos reales y una conclusión conjunta.</p>
+    <div class="chips" id="chips">
+      <button data-q="S&P 500">S&amp;P 500</button><button data-q="Nasdaq">Nasdaq-100</button><button data-q="Dow Jones">Dow Jones</button>
+      <button data-q="AAPL">AAPL</button><button data-q="NVDA">NVDA</button><button data-q="TSLA">TSLA</button><button data-q="MSFT">MSFT</button>
+    </div>
+  </section>
+  <div id="error" class="error" hidden></div>
+  <div id="result" hidden>
+    <section id="hero" class="hero glass"></section>
+    <nav class="tabs" id="tabs">
+      <a href="#s-fund">1 · Fundamentales</a><a href="#s-mania">2 · Manía</a><a href="#s-mom">3 · Momentum</a><a href="#s-final">Conclusión</a>
+    </nav>
+    <section id="s-fund" class="matrix"></section>
+    <section id="s-mania" class="matrix"></section>
+    <section id="s-mom" class="matrix"></section>
+    <section id="s-final" class="matrix"></section>
+    <footer class="disc">Información educativa, no es asesoría financiera. Datos: Yahoo Finance (precios y estados financieros), CFTC (COT), Google News (titulares). Los índices de manía y de “clima” son modelos propios y heurísticos.</footer>
+  </div>
+</main>
+<script src="/static/chart.umd.js"></script>
+<script src="/static/app.js"></script>
+</body>
+</html>
