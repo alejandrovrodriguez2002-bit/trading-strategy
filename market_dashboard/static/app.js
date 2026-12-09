@@ -148,10 +148,20 @@ function renderFund(d) {
   else h += card('c6', 'ch-assets', 'Activos y ventas', 'Miles de millones de USD · anual', 260);
   h += card('c6', 'ch-margin', 'Margen operativo y rentabilidad (ROIC)', 'Utilidad operativa / ventas · NOPAT / capital invertido', isIdx ? 320 : 260);
   if (isIdx) h += card('c12', 'ch-assets', 'Activos y ventas del conjunto', 'Suma de las empresas analizadas · miles de millones de USD', 260);
-  h += card('c6', 'ch-cr', 'Current ratio', 'Activos corrientes / pasivos corrientes · la línea marca 1,0', 240);
-  h += card('c6', 'ch-pe', isIdx ? 'P/E por empresa' : 'P/E (precio al cierre fiscal / EPS diluido)', isIdx ? 'Precio / utilidad por acción actual, ordenado por peso' : 'Histórico a cierre fiscal y valor actual', isIdx ? 300 : 240);
-  h += card('c6', 'ch-cov', 'Cobertura de intereses', 'Utilidad operativa / gasto por intereses (veces)', 240);
-  h += card('c6', 'ch-int', 'Pago de intereses', ist.multiple == null ? 'Millones de USD' : `Millones de USD · ×${num(ist.multiple, 2)} vs. el primer año`, 240);
+  h += card('c6', 'ch-cr', 'Evolución del current ratio', 'Activos corrientes / pasivos corrientes a lo largo del tiempo (' + (d.cr_ts && d.cr_ts.freq ? d.cr_ts.freq : 'balances') + ') · línea punteada = 1,0', 260);
+  h += card('c6', 'ch-crc', 'Activos corrientes vs. pasivos corrientes', 'Miles de millones de USD · evolución en el tiempo', 260);
+  if (isIdx) {
+    h += card('c6', 'ch-cov', 'Cobertura de intereses', 'Utilidad operativa / gasto por intereses (veces)', 240);
+    h += card('c6', 'ch-int', 'Pago de intereses', ist.multiple == null ? 'Millones de USD' : `Millones de USD · ×${num(ist.multiple, 2)} vs. el primer año`, 240);
+    h += card('c12', 'ch-pe', 'P/E actual de cada empresa', 'Precio / utilidad por acción, ordenado por peso en el índice', 300);
+    h += card('c12', 'ch-peh', 'P/E histórico por empresa (8 mayores) y mediana del conjunto', 'Precio al cierre fiscal / utilidad por acción · escala logarítmica · el resto de empresas está en la tabla de abajo', 380);
+  } else {
+    h += card('c6', 'ch-pe', 'P/E (precio al cierre fiscal / EPS)', 'Histórico a cierre fiscal y valor actual', 260);
+    h += card('c6', 'ch-cov', 'Cobertura de intereses', 'Utilidad operativa / gasto por intereses (veces)', 260);
+    h += card('c12', 'ch-int', 'Pago de intereses', ist.multiple == null ? 'Millones de USD' : `Millones de USD · ×${num(ist.multiple, 2)} vs. el primer año`, 220);
+  }
+  h += `<div class="card glass c12"><h3>Histórico de demanda · ${isIdx ? 'conjunto de las empresas (ponderado)' : 'la empresa'}</h3><div class="sub">Arriba el precio (base 100 hace 2 años${isIdx ? ', ponderado por peso' : ''}); abajo el volumen negociado semanal en USD como medida de la demanda, con su media de 10 semanas</div>
+    ${d.demand ? `<div class="cv" style="height:210px"><canvas id="ch-dpx" role="img" aria-label="Precio histórico"></canvas></div><div class="cv" style="height:210px;margin-top:6px"><canvas id="ch-dvol" role="img" aria-label="Volumen negociado semanal"></canvas></div>` : `<div class="sub">No se pudo obtener el histórico de precios y volumen en este momento.</div>`}</div>`;
   h += `</div>`;
   if (isIdx) {
     h += `<div class="grid" style="margin-top:16px"><div class="card glass c12"><h3>Comparación de ratios entre las empresas de la ponderación</h3><div class="sub">Cambia el ratio para comparar. La línea del encabezado indica el agregado ponderado del índice.</div>
@@ -176,7 +186,16 @@ function renderFund(d) {
   }
   if (isIdx) barYears('ch-assets', yrs, [{ label: 'Ventas', data: s.revenue.map(bn) }, { label: 'Activos totales', data: s.assets.map(bn) }], 'Miles de millones USD', {}, v => '$' + num(v, 0) + ' mil M');
   lineYears('ch-margin', yrs, [{ label: 'Margen operativo', data: s.margin }, { label: 'ROIC', data: s.roic }], '%', v => pct(v), { y: {} });
-  barYears('ch-cr', yrs, [{ label: 'Current ratio', data: s.current_ratio }], 'Veces', { chartPlugins: [oneLine] }, v => num(v, 2));
+  const cr = d.cr_ts;
+  if (cr && cr.dates.length >= 2) {
+    mk('ch-cr', { type: 'line', plugins: [oneLine], data: { datasets: [{ label: 'Current ratio', data: xy(cr.dates, cr.values), borderColor: C.blue, backgroundColor: 'rgba(51,140,237,.16)', fill: true, pointRadius: 4, pointHoverRadius: 6, pointBorderColor: '#161b26', pointBorderWidth: 2, tension: 0 }] },
+      options: { crosshair: true, interaction: { mode: 'index', intersect: false }, scales: { x: timeScale(rng(cr.dates)), y: yAxis('Veces', { suggestedMin: 0.8, ticks: { callback: v => num(v, 2) } }) },
+        plugins: { legend: { display: false }, tooltip: { callbacks: { title: tipTitleTime, label: c => `Current ratio: ${num(c.parsed.y, 2)}`, afterLabel: c => `Activos corr.: $${num(cr.ca[c.dataIndex] / 1e9, 1)} mil M · Pasivos corr.: $${num(cr.cl[c.dataIndex] / 1e9, 1)} mil M` } } } } }, v => num(v, 2));
+    mk('ch-crc', { type: 'line', data: { datasets: [{ label: 'Activos corrientes', data: xy(cr.dates, cr.ca.map(bn)), borderColor: C.blue, backgroundColor: C.blue, pointRadius: 3, tension: 0 }, { label: 'Pasivos corrientes', data: xy(cr.dates, cr.cl.map(bn)), borderColor: C.orange, backgroundColor: C.orange, pointRadius: 3, tension: 0 }] },
+      options: { crosshair: true, interaction: { mode: 'index', intersect: false }, scales: { x: timeScale(rng(cr.dates)), y: yAxis('Miles de millones USD', { ticks: { callback: v => num(v, 0) } }) },
+        plugins: { tooltip: { callbacks: { title: tipTitleTime, label: c => `${c.dataset.label}: $${num(c.parsed.y, 1)} mil M` } } } } }, v => '$' + num(v, 1) + ' mil M');
+  } else { noData('ch-cr', 'Sin balances corrientes suficientes (típico en bancos y aseguradoras)'); noData('ch-crc', 'Sin balances corrientes suficientes'); }
+  if (d.demand) demandCharts(d, isIdx);
   if (!isIdx) {
     const pe = s.pe.slice(), labels = [...yrs, 'Actual'];
     mk('ch-pe', { type: 'line', data: { labels, datasets: [{ label: 'P/E', data: [...pe, d.pe_now], borderColor: C.blue, backgroundColor: C.blue, pointRadius: 4, pointHoverRadius: 6, pointBorderColor: '#161b26', pointBorderWidth: 2, tension: .25, spanGaps: true, segment: { borderDash: c => c.p1DataIndex === labels.length - 1 ? [5, 4] : undefined } }] },
@@ -187,6 +206,17 @@ function renderFund(d) {
   barYears('ch-int', yrs, [{ label: 'Gasto por intereses', data: s.interest.map(v => v == null ? null : v / 1e6), backgroundColor: C.orange }], 'Millones USD', {}, v => '$' + num(v, 0) + ' M');
   if (s.interest.every(v => v == null)) noData('ch-int');
   if (isIdx) fundIndexExtras(d);
+}
+function demandCharts(d, isIdx) {
+  const dm = d.demand, px = dm.price, vo = dm.volume, r = rng(px.dates);
+  mk('ch-dpx', { type: 'line', data: { datasets: [{ label: isIdx ? 'Precio ponderado del conjunto (base 100)' : 'Precio (base 100)', data: xy(px.dates, px.values), borderColor: C.blue, backgroundColor: 'rgba(51,140,237,.14)', fill: true, tension: .15 }] },
+    options: { crosshair: true, interaction: { mode: 'index', intersect: false }, scales: { x: timeScale(r), y: yAxis('Base 100', { ticks: { callback: v => num(v, 0) } }) },
+      plugins: { legend: { display: false }, tooltip: { callbacks: { title: tipTitleTime, label: c => `${c.dataset.label}: ${num(c.parsed.y, 1)} (${c.parsed.y >= 100 ? '+' : ''}${num(c.parsed.y - 100, 1)}% desde el inicio)` } } } } });
+  mk('ch-dvol', { type: 'bar', data: { datasets: [
+      { label: 'Volumen semanal (USD)', data: xy(vo.dates, vo.values.map(bn)), backgroundColor: C.orange, borderRadius: 2, barThickness: 4, order: 2 },
+      { type: 'line', label: 'Media 10 semanas', data: xy(vo.dates, vo.ma10.map(bn)), borderColor: C.aqua, backgroundColor: C.aqua, borderWidth: 2.2, pointRadius: 0, order: 1 }] },
+    options: { crosshair: true, interaction: { mode: 'index', intersect: false }, scales: { x: { ...timeScale({ ...r, offset: false }) }, y: yAxis('Miles de millones USD / semana', { ticks: { callback: v => num(v, 0) } }) },
+      plugins: { tooltip: { callbacks: { title: tipTitleTime, label: c => `${c.dataset.label}: $${num(c.parsed.y, 1)} mil M` } } } } });
 }
 function fundIndexExtras(d) {
   const METR = { margin: ['Margen operativo', v => pct(v), d.latest.margin], roic: ['ROIC', v => pct(v), d.latest.roic], current_ratio: ['Current ratio', v => num(v, 2), d.latest.current_ratio], pe: ['P/E', v => num(v, 1) + '×', d.latest.pe], coverage: ['Cobertura de intereses', v => num(v, 1) + '×', d.latest.coverage], interest_multiple: ['Pago de intereses (× veces)', v => '×' + num(v, 2), d.interest.multiple] };
@@ -203,12 +233,20 @@ function fundIndexExtras(d) {
   };
   seg.onclick = e => { const b = e.target.closest('button'); if (!b) return; cur = b.dataset.k; seg.querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b)); draw(); };
   draw();
-  const pr = d.table.filter(t => t.pe != null && t.pe > 0 && t.pe < 400);
+  const pr = d.table.filter(t => t.pe != null && t.pe > 0), noPe = d.table.filter(t => !(t.pe != null && t.pe > 0)).map(t => t.symbol);
   const pcv = document.getElementById('ch-pe').parentElement; pcv.style.height = Math.max(260, pr.length * 20 + 60) + 'px';
   mk('ch-pe', { type: 'bar', data: { labels: pr.map(r => r.symbol), datasets: [{ label: 'P/E', data: pr.map(r => r.pe), backgroundColor: C.blue, borderRadius: 4, borderSkipped: 'left', barThickness: 13 }] },
-    options: { indexAxis: 'y', scales: { x: { grid: { color: GRID }, ticks: { callback: v => v + '×' }, title: { display: true, text: `Agregado del índice: ${d.latest.pe == null ? 'n/d' : num(d.latest.pe, 1) + '×'} · mediana: ${d.medians.pe == null ? 'n/d' : num(d.medians.pe, 1) + '×'}`, color: TXT } }, y: { grid: { display: false } } },
+    options: { indexAxis: 'y', scales: { x: { type: 'logarithmic', min: 5, grid: { color: GRID }, ticks: { callback: v => [5, 10, 20, 50, 100, 200, 500, 1000].includes(v) ? v + '×' : '' }, title: { display: true, text: `Escala logarítmica · agregado del índice: ${d.latest.pe == null ? 'n/d' : num(d.latest.pe, 1) + '×'} · mediana: ${d.medians.pe == null ? 'n/d' : num(d.medians.pe, 1) + '×'}`, color: TXT } }, y: { grid: { display: false } } },
       plugins: { legend: { display: false }, tooltip: { callbacks: { title: i => pr[i[0].dataIndex].name, label: c => `P/E ${num(c.parsed.x, 1)}× · peso ${pct(pr[c.dataIndex].weight)}` } } } } }, v => num(v, 1));
-  $('#memtab').innerHTML = `<thead><tr><th>Ticker</th><th>Empresa</th><th>Peso</th><th>Margen</th><th>ROIC</th><th>Current</th><th>P/E</th><th>Cobertura</th><th>Interés ×</th></tr></thead><tbody>${d.table.map(r => `<tr><td><b>${esc(r.symbol)}</b></td><td>${esc(r.name)}</td><td>${pct(r.weight)}</td><td>${pct(r.margin)}</td><td>${pct(r.roic)}</td><td>${num(r.current_ratio)}</td><td>${r.pe == null ? 'n/d' : num(r.pe, 1)}</td><td>${r.coverage == null ? 'n/d' : num(r.coverage, 1) + '×'}</td><td>${r.interest_multiple == null ? 'n/d' : '×' + num(r.interest_multiple, 2)}</td></tr>`).join('')}</tbody>`;
+  if (noPe.length) document.getElementById('ch-pe').closest('.card').querySelector('.sub').insertAdjacentHTML('beforeend', ` · Sin P/E (pérdidas o sin dato): ${noPe.map(esc).join(', ')}`);
+  const ph = d.pe_hist, top8 = ph.series.slice(0, 8);
+  const med = ph.years.map((_, j) => { const v = ph.series.map(x => x.values[j]).filter(x => x != null).sort((a, b) => a - b); return v.length >= 3 ? v[Math.floor(v.length / 2)] : null; });
+  mk('ch-peh', { type: 'line', data: { labels: ph.years, datasets: [...top8.map((sr, i) => ({ label: sr.symbol, data: sr.values, borderColor: SLOTS[i], backgroundColor: SLOTS[i], pointRadius: 3, pointBorderColor: '#161b26', pointBorderWidth: 1.5, tension: 0, spanGaps: true, borderWidth: 2 })),
+      { label: 'Mediana del conjunto', data: med, borderColor: '#dfe5f0', backgroundColor: '#dfe5f0', borderDash: [6, 4], borderWidth: 2.4, pointRadius: 0, tension: 0, spanGaps: true }] },
+    options: { interaction: { mode: 'index', intersect: false }, scales: { x: { grid: { display: false } }, y: { type: 'logarithmic', grid: { color: GRID }, title: { display: true, text: 'P/E (escala logarítmica)', color: TXT }, ticks: { callback: v => [2, 5, 10, 20, 50, 100, 200, 500, 1000].includes(v) ? v + '×' : '' } } },
+      plugins: { legend: { position: 'bottom' }, tooltip: { itemSort: (a, b) => b.parsed.y - a.parsed.y, callbacks: { label: c => c.parsed.y == null ? null : `${c.dataset.label}: ${num(c.parsed.y, 1)}×` } } } } }, v => num(v, 1));
+  const phy = ph.years.slice(-4), phi = ph.years.length - 4, pemap = Object.fromEntries(ph.series.map(x => [x.symbol, x.values.slice(phi)]));
+  $('#memtab').innerHTML = `<thead><tr><th>Ticker</th><th>Empresa</th><th>Peso</th><th>Margen</th><th>ROIC</th><th>Current</th>${phy.map(y => `<th>P/E ${esc(y)}</th>`).join('')}<th>Cobertura</th><th>Interés ×</th></tr></thead><tbody>${d.table.map(r => `<tr><td><b>${esc(r.symbol)}</b></td><td>${esc(r.name)}</td><td>${pct(r.weight)}</td><td>${pct(r.margin)}</td><td>${pct(r.roic)}</td><td>${num(r.current_ratio)}</td>${(pemap[r.symbol] || phy.map(() => null)).map((v, k) => `<td${k === phy.length - 1 ? ' style="font-weight:700;color:#fff"' : ''}>${v == null ? 'n/d' : num(v, 1)}</td>`).join('')}<td>${r.coverage == null ? 'n/d' : num(r.coverage, 1) + '×'}</td><td>${r.interest_multiple == null ? 'n/d' : '×' + num(r.interest_multiple, 2)}</td></tr>`).join('')}</tbody>`;
 }
 
 /* ───────── Matriz 2: Manía ───────── */
