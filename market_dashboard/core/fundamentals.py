@@ -1,5 +1,6 @@
 """Matriz 1 · Fundamentales (empresa individual o índice ponderado al 80 %)."""
 import math
+import time
 import warnings
 from concurrent.futures import ThreadPoolExecutor
 
@@ -26,19 +27,47 @@ def _row(df, *names):
     return out
 
 
+def _bs_points(df):
+    """Activos/pasivos corrientes por fecha de balance."""
+    pts = {}
+    if df is None or df.empty or "Current Assets" not in df.index or "Current Liabilities" not in df.index:
+        return pts
+    for c in df.columns:
+        ca, cl = df.loc["Current Assets", c], df.loc["Current Liabilities", c]
+        if pd.notna(ca) and pd.notna(cl) and cl:
+            pts[pd.Timestamp(c).strftime("%Y-%m-%d")] = {"ca": float(ca), "cl": float(cl)}
+    return pts
+
+
 def _raw_company(sym: str) -> dict:
     t = yf.Ticker(sym)
     inc, bs = t.income_stmt, t.balance_sheet
-    info = {}
+    bsq = _bs_points(bs)
     try:
-        info = t.info or {}
+        bsq.update(_bs_points(t.quarterly_balance_sheet))
     except Exception:
         pass
+    info = {}
+    for attempt in range(3):  # Yahoo a veces responde "Invalid Crumb" con muchas peticiones en paralelo
+        try:
+            info = t.info or {}
+            if info.get("currentPrice") or info.get("regularMarketPrice") or info.get("previousClose"):
+                break
+        except Exception:
+            pass
+        time.sleep(0.8 * (attempt + 1))
     rev = _row(inc, "Total Revenue", "Operating Revenue")
     oi = _row(inc, "Operating Income", "Total Operating Income As Reported")
     ni = _row(inc, "Net Income", "Net Income Common Stockholders")
     intr = {y: abs(v) for y, v in _row(inc, "Interest Expense", "Interest Expense Non Operating").items()}
     eps = _row(inc, "Diluted EPS", "Basic EPS")
+    eps_approx = False
+    if not eps and ni:  # Yahoo omite EPS en algunos momentos: utilidad neta / acciones en circulación (aproximado)
+        px_now = info.get("currentPrice") or info.get("regularMarketPrice") or info.get("previousClose")
+        sh = ((info.get("marketCap") or 0) / px_now if px_now else 0) or info.get("sharesOutstanding")  # mcap/precio incluye todas las clases de acciones
+        if sh:
+            eps = {y: v / sh for y, v in ni.items()}
+            eps_approx = True
     taxr = _row(inc, "Tax Rate For Calcs")
     assets = _row(bs, "Total Assets")
     ca = _row(bs, "Current Assets")
@@ -50,21 +79,25 @@ def _raw_company(sym: str) -> dict:
     years = sorted(set(rev) | set(assets))[-5:]
     # precio de cierre al fin de cada año fiscal (para P/E histórico)
     px = {}
-    try:
-        h = t.history(period="7y", auto_adjust=False)["Close"]
-        h.index = h.index.tz_localize(None)
-        for c in (inc.columns if inc is not None else []):
-            s = h[:pd.Timestamp(c)]
-            if len(s):
-                px[c.year] = float(s.iloc[-1])
-    except Exception:
-        pass
+    for attempt in range(3):
+        try:
+            h = t.history(period="7y", auto_adjust=False)["Close"]
+            h.index = h.index.tz_localize(None)
+            for c in (inc.columns if inc is not None else []):
+                s = h[:pd.Timestamp(c)]
+                if len(s):
+                    px[c.year] = float(s.iloc[-1])
+            if px:
+                break
+        except Exception:
+            pass
+        time.sleep(0.8 * (attempt + 1))
     price = info.get("currentPrice") or info.get("regularMarketPrice") or info.get("previousClose")
     return {
         "symbol": sym, "name": info.get("shortName") or sym, "sector": info.get("sector"),
         "price": price, "mcap": info.get("marketCap"), "trailing_eps": info.get("trailingEps"),
         "trailing_pe": info.get("trailingPE"), "shares": info.get("sharesOutstanding"),
-        "years": years,
+        "years": years, "bsq": bsq, "eps_approx": eps_approx,
         "y": {y: {"rev": rev.get(y), "oi": oi.get(y), "ni": ni.get(y), "int": intr.get(y), "eps": eps.get(y),
                   "tax": taxr.get(y), "assets": assets.get(y), "ca": ca.get(y), "cl": cl.get(y),
                   "ic": ic.get(y), "px": px.get(y)} for y in years},
@@ -72,11 +105,82 @@ def _raw_company(sym: str) -> dict:
 
 
 def raw_company(sym):
-    return cached("rawco2:" + sym, 12 * 3600, lambda: _raw_company(sym))
+    ok = lambda r: bool(r.get("price")) and any(v.get("px") for v in r["y"].values())
+    return cached("rawco6:" + sym, 12 * 3600, lambda: _raw_company(sym), ok=ok)
 
 
 def _fy(d):  # claves int se serializan como str en JSON
     return {int(k): v for k, v in d["y"].items()}
+
+
+# ───────────────────────── series en el tiempo ─────────────────────────
+def cr_company(raw: dict) -> dict:
+    """Evolución del current ratio con fechas reales de balance (anuales + trimestrales)."""
+    pts = sorted((raw.get("bsq") or {}).items())
+    return {"dates": [d for d, _ in pts], "ca": [v["ca"] for _, v in pts], "cl": [v["cl"] for _, v in pts],
+            "values": [v["ca"] / v["cl"] for _, v in pts], "freq": "balances trimestrales y anuales"}
+
+
+def cr_aggregate(raws: list, weights: list) -> dict:
+    """Agregado del índice: cuadrícula de fines de trimestre; cada empresa aporta su último balance conocido."""
+    per = [sorted((r.get("bsq") or {}).items()) for r in raws]
+    have = [i for i, p in enumerate(per) if p]
+    if not have:
+        return {"dates": [], "ca": [], "cl": [], "values": []}
+    wtot = sum(weights[i] for i in have)
+    first = min(per[i][0][0] for i in have)
+    last = max(per[i][-1][0] for i in have)
+    grid = [d.strftime("%Y-%m-%d") for d in pd.date_range(first, last, freq="QE")]
+    out = {"dates": [], "ca": [], "cl": [], "values": [], "freq": "trimestral, último balance conocido de cada empresa"}
+    for g in grid:
+        ca = cl = cov = 0.0
+        for i in have:
+            prev = [(d, v) for d, v in per[i] if d <= g]
+            if not prev:
+                continue
+            d, v = prev[-1]
+            if (pd.Timestamp(g) - pd.Timestamp(d)).days > 400:
+                continue
+            ca += v["ca"]; cl += v["cl"]; cov += weights[i]
+        if cl and cov / wtot >= 0.7:
+            out["dates"].append(g); out["ca"].append(ca); out["cl"].append(cl); out["values"].append(ca / cl)
+    return out
+
+
+def demand_history(symbols: list, weights: dict) -> dict | None:
+    """Precio compuesto (base 100, ponderado) y volumen negociado en USD (demanda), semanal, 2 años."""
+    try:
+        data = yf.download(symbols, period="2y", interval="1d", auto_adjust=True, progress=False, threads=True)
+        if isinstance(data.columns, pd.MultiIndex):
+            close, vol = data["Close"], data["Volume"]
+        else:
+            close, vol = data[["Close"]].rename(columns={"Close": symbols[0]}), data[["Volume"]].rename(columns={"Volume": symbols[0]})
+        close = close.dropna(how="all")
+        if close.empty:
+            return None
+        w = pd.Series({k: weights.get(k, 0) for k in close.columns})
+        rebased = close / close.apply(lambda c: c.dropna().iloc[0] if c.notna().any() else float("nan"))
+        avail = rebased.notna().mul(w, axis=1).sum(axis=1)
+        idx = (rebased.fillna(0).mul(w, axis=1).sum(axis=1) / avail.replace(0, float("nan"))) * 100
+        dv = (close * vol.reindex(close.index)).sum(axis=1, min_count=1)
+        wk_idx = idx.resample("W-FRI").last().dropna()
+        wk_dv = dv.resample("W-FRI").sum()
+        if close.index[-1].weekday() < 3 and len(wk_dv) > 1:  # semana en curso incompleta
+            wk_dv = wk_dv.iloc[:-1]
+        wk_dv = wk_dv[wk_dv > 0]
+        ma = wk_dv.rolling(10).mean()
+        v4, v26 = float(wk_dv.iloc[-4:].mean()), float(wk_dv.iloc[-26:].mean())
+        return {"price": {"dates": [d.strftime("%Y-%m-%d") for d in wk_idx.index], "values": [float(x) for x in wk_idx.values]},
+                "volume": {"dates": [d.strftime("%Y-%m-%d") for d in wk_dv.index], "values": [float(x) for x in wk_dv.values],
+                           "ma10": [None if pd.isna(x) else float(x) for x in ma.values]},
+                "stats": {"vol4_vs_26": v4 / v26 - 1 if v26 else None,
+                          "vol13_vs_prev13": float(wk_dv.iloc[-13:].sum() / wk_dv.iloc[-26:-13].sum() - 1) if len(wk_dv) >= 26 and wk_dv.iloc[-26:-13].sum() else None,
+                          "px_chg_52w": float(wk_idx.iloc[-1] / wk_idx.iloc[-53] - 1) if len(wk_idx) > 53 else float(wk_idx.iloc[-1] / wk_idx.iloc[0] - 1),
+                          "px_chg_13w": float(wk_idx.iloc[-1] / wk_idx.iloc[-14] - 1) if len(wk_idx) > 14 else None,
+                          "last_week_usd": float(wk_dv.iloc[-1])},
+                "n": len(symbols)}
+    except Exception:
+        return None
 
 
 # ───────────────────────── métricas derivadas ─────────────────────────
@@ -202,6 +306,11 @@ def narrative(subject: str, blk: dict, l: dict, ist: dict, kind: str, extra: dic
         "Liquidez adecuada (≥1,0), aunque con poco colchón. " if c and c >= 1.0 else
         "Por debajo de 1: los pasivos de corto plazo superan los activos líquidos; depende de flujo operativo o refinanciación (común en modelos con alta rotación o mucho cobro anticipado). " if c is not None else
         "No aplica o no hay datos (típico en bancos/aseguradoras). ")
+    cr = (extra or {}).get("cr_ts")
+    if cr and len(cr["values"]) >= 3:
+        v = cr["values"]
+        txt += (f"En el tiempo ({cr['dates'][0][:7]} → {cr['dates'][-1][:7]}) pasó de {v[0]:.2f} a {v[-1]:.2f} (mín {min(v):.2f}, máx {max(v):.2f}): "
+                + ("la liquidez ha mejorado." if v[-1] > v[0] * 1.05 else "la liquidez se ha deteriorado." if v[-1] < v[0] * 0.95 else "se mantiene estable."))
     sec.append({"title": "Liquidez (current ratio)", "text": txt, "tone": "good" if c and c >= 1.5 else "warn" if c and c >= 1 else "bad" if c is not None else "warn"})
 
     pe = l.get("pe")
@@ -234,6 +343,22 @@ def narrative(subject: str, blk: dict, l: dict, ist: dict, kind: str, extra: dic
                  "Aumento moderado. " if mult > 1.15 else "Estable o a la baja: desapalancamiento. "))
     sec.append({"title": "Deuda e intereses", "text": txt or "Sin datos de intereses.",
                 "tone": "good" if (cov and cov >= 8) or l.get("no_debt") else "warn" if cov and cov >= 3 else "bad" if cov else "warn"})
+    dm = (extra or {}).get("demand")
+    if dm and dm.get("stats"):
+        st = dm["stats"]
+        r4, px = st.get("vol4_vs_26"), st.get("px_chg_13w")
+        txt = (f"El volumen negociado (demanda) de las últimas 4 semanas es {r4*100:+.0f}% frente a su media de 26 semanas"
+               if r4 is not None else "Sin datos recientes de volumen")
+        txt += f"; el precio {'del conjunto' if kind == 'index' else ''} varió {pct(st.get('px_chg_52w'))} en 12 meses"
+        txt += f" y {pct(px)} en el último trimestre. " if px is not None else ". "
+        if r4 is not None and px is not None:
+            txt += ("Precio al alza con volumen creciente: la demanda confirma el movimiento. " if px > 0 and r4 > .05 else
+                    "Precio al alza con volumen decreciente: el avance pierde convicción. " if px > 0 and r4 < -.05 else
+                    "Precio a la baja con volumen creciente: venta con presión (distribución o capitulación). " if px < 0 and r4 > .05 else
+                    "Precio a la baja con volumen decreciente: la presión vendedora se agota. " if px < 0 and r4 < -.05 else
+                    "Demanda estable, sin señal clara de confirmación o divergencia. ")
+        sec.append({"title": "Demanda histórica (volumen negociado)", "text": txt,
+                    "tone": "good" if (px or 0) > 0 and (r4 or 0) >= -.05 else "warn" if abs(px or 0) < .03 else "bad" if (px or 0) < 0 and (r4 or 0) > .05 else "warn"})
     return sec
 
 
@@ -268,13 +393,15 @@ def analyze_company(info: dict) -> dict:
     sc = score_fundamentals(l, ist)
     # P/E: serie histórica + punto actual
     blk["pe_now"] = pe_now
-    nar = narrative(info["name"], blk, l, ist, "company")
+    cr_ts = cr_company(raw)
+    demand = demand_history([info["symbol"]], {info["symbol"]: 1.0})
+    nar = narrative(info["name"], blk, l, ist, "company", {"cr_ts": cr_ts, "demand": demand})
     if l["margin"] is None and l["current_ratio"] is None:
         nar.insert(0, {"title": "Aviso: empresa del sector financiero", "tone": "warn",
                        "text": "Bancos y aseguradoras no reportan ingreso operativo, ventas ni activos corrientes en el formato estándar, por lo que margen operativo, ROIC y current ratio no son calculables con estos datos. "
                                "La puntuación se basa solo en los indicadores disponibles y tiene baja confianza; para este sector conviene complementar con ROE, ratio de capital y morosidad."})
     return {"mode": "company", "symbol": info["symbol"], "name": info["name"], "sector": raw.get("sector"),
-            "price": raw.get("price"), "mcap": raw.get("mcap"), **blk, "latest": l, "interest": ist,
+            "price": raw.get("price"), "mcap": raw.get("mcap"), "cr_ts": cr_ts, "demand": demand, **blk, "latest": l, "interest": ist,
             "score": sc["score"], "score_parts": sc["parts"], "label": label_score(sc["score"]),
             "narrative": nar,
             "conclusion": conclusion_text(info["name"], sc["score"], l, "company")}
@@ -312,7 +439,7 @@ def analyze_index(info: dict) -> dict:
     key = info["key"]
     members, _, mode = _weights(key)
     syms = [m["symbol"] for m in members]
-    with ThreadPoolExecutor(8) as ex:
+    with ThreadPoolExecutor(5) as ex:
         raws = list(ex.map(raw_company, syms))
     # normalizar pesos dentro del 80 %
     tw = sum(m["weight"] for m in members)
@@ -387,7 +514,19 @@ def analyze_index(info: dict) -> dict:
     sect = {}
     for m in members:
         sect[m["sector"] or "Otros"] = sect.get(m["sector"] or "Otros", 0) + m["w80"]
-    nar = narrative(info["name"] + " (agregado ponderado)", blk, l, ist, "index")
+    cr_ts = cr_aggregate(raws, [m["w80"] for m in members])
+    demand = demand_history(syms, {m["symbol"]: m["w80"] for m in members})
+    # P/E histórico por empresa: precio al cierre fiscal / EPS diluido, más valor actual
+    pe_years = sorted({int(y) for r in raws for y in r["y"]})[-5:]
+    pe_hist = {"years": [str(y) for y in pe_years] + ["Actual"], "series": []}
+    for m, r, t_ in zip(members, raws, [None] * len(members)):
+        vals = []
+        for y in pe_years:
+            f = r["y"].get(str(y)) or {}
+            vals.append(f["px"] / f["eps"] if f.get("px") and (f.get("eps") or 0) > 0 else None)
+        now = r.get("trailing_pe") or (r["price"] / r["trailing_eps"] if r.get("price") and (r.get("trailing_eps") or 0) > 0 else None)
+        pe_hist["series"].append({"symbol": m["symbol"], "name": m["name"], "weight": m["w80"], "values": vals + [now]})
+    nar = narrative(info["name"] + " (agregado ponderado)", blk, l, ist, "index", {"cr_ts": cr_ts, "demand": demand})
     nar.append({"title": "Dispersión interna", "tone": "warn",
                 "text": f"Mediana de las {len(table)} empresas: margen {pct(medians['margin'])}, ROIC {pct(medians['roic'])}, "
                         f"current ratio {num(medians['current_ratio'])}, P/E {num(medians['pe'], 1)}. "
@@ -398,7 +537,7 @@ def analyze_index(info: dict) -> dict:
                          "Agregado y mediana similares: calidad repartida. ")})
     top3 = sum(m["w80"] for m in members[:3])
     return {"mode": "index", "symbol": info["symbol"], "name": info["name"], "weighting": mode, "n_members": len(members),
-            "coverage_target": COVER, "top3_weight": top3, "years": years, "series": series, "pe_now": pe_now,
+            "coverage_target": COVER, "top3_weight": top3, "cr_ts": cr_ts, "demand": demand, "pe_hist": pe_hist, "years": years, "series": series, "pe_now": pe_now,
             "latest": l, "interest": ist, "score": sc["score"], "score_parts": sc["parts"], "label": label_score(sc["score"]),
             "members": members, "table": table, "medians": medians, "sectors": sect,
             "narrative": nar,
@@ -410,6 +549,6 @@ def analyze_index(info: dict) -> dict:
 
 
 def analyze(info: dict) -> dict:
-    key = f"fund3:{info['type']}:{info.get('key') or info['symbol']}"
+    key = f"fund8:{info['type']}:{info.get('key') or info['symbol']}"
     fn = (lambda: analyze_index(info)) if info["type"] == "index" else (lambda: analyze_company(info))
     return cached(key, 3 * 3600, fn)

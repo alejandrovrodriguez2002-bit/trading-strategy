@@ -28,7 +28,7 @@ def clean(o):
     return o
 
 
-def cached(key: str, ttl: int, fn):
+def cached(key: str, ttl: int, fn, ok=None):
     """Cachea el resultado JSON de fn() en disco durante ttl segundos."""
     h = hashlib.sha1(key.encode()).hexdigest()[:20]
     path = CACHE_DIR / f"{h}.json"
@@ -41,7 +41,8 @@ def cached(key: str, ttl: int, fn):
             except Exception:
                 pass
         val = clean(fn())
-        path.write_text(json.dumps(val))
+        if ok is None or ok(val):  # no se guardan resultados incompletos (p. ej. Yahoo devolvió error temporal)
+            path.write_text(json.dumps(val))
         return val
 
 
