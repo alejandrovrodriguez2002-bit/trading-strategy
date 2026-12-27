@@ -1,0 +1,18 @@
+node_modules/
+dist/
+src-tauri/target/
+src-tauri/gen/
+service/.venv/
+service/build/
+service/dist/
+service/*.spec
+__pycache__/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+# Nunca subir datos personales
+*.db
+*.db-wal
+*.db-shm
+*.log
+.env

@@ -1,0 +1,87 @@
+name: Trading journal
+
+on:
+  pull_request:
+    paths: ["trading-journal/**", ".github/workflows/trading-journal.yml"]
+  push:
+    branches: [main]
+    paths: ["trading-journal/**", ".github/workflows/trading-journal.yml"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: trading-journal-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    working-directory: trading-journal
+
+jobs:
+  checks:
+    name: Interfaz y servicio
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: trading-journal/package-lock.json
+      - uses: astral-sh/setup-uv@v6
+      - run: npm ci
+      - run: npm run lint
+      - run: npm test
+      - run: npm run build
+      - run: uv sync --locked
+        working-directory: trading-journal/service
+      - run: uv run ruff check . && uv run ruff format --check . && uv run mypy
+        working-directory: trading-journal/service
+      - run: uv run pytest
+        working-directory: trading-journal/service
+
+  windows:
+    name: Windows, instalador y arranque
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: trading-journal/package-lock.json
+      - uses: astral-sh/setup-uv@v6
+      - run: rustup toolchain install stable --profile minimal --component clippy,rustfmt && rustup default stable
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            trading-journal/src-tauri/target
+          key: windows-cargo-${{ hashFiles('trading-journal/src-tauri/Cargo.lock') }}
+      - run: npm ci
+      - run: uv sync --locked
+        working-directory: trading-journal/service
+      - name: Pruebas del servicio en Windows
+        run: uv run pytest
+        working-directory: trading-journal/service
+      - run: npm run build
+      - run: cargo fmt --check
+        working-directory: trading-journal/src-tauri
+      - run: cargo clippy --all-targets --locked -- -D warnings
+        working-directory: trading-journal/src-tauri
+      - run: cargo test --locked
+        working-directory: trading-journal/src-tauri
+      - name: Crear el instalador
+        run: npm run app:build
+      - name: Instalar, abrir y cerrar la aplicación
+        run: ./scripts/smoke-installed.ps1
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: trading-journal-windows
+          path: |
+            trading-journal/src-tauri/target/release/bundle/nsis/*-setup.exe
+            trading-journal/installed-app.png
+          if-no-files-found: warn

@@ -1,0 +1,43 @@
+{
+  "name": "trading-journal",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "lint": "eslint . --max-warnings 0",
+    "test": "vitest run",
+    "tauri": "tauri",
+    "service:build": "cd service && uv run pyinstaller --noconfirm --clean --onedir --name tij-service --log-level WARN --paths src --add-data src/tij_service/migrations:tij_service/migrations --collect-submodules uvicorn entrypoint.py",
+    "app:build": "npm run service:build && tauri build --config src-tauri/tauri.bundle.conf.json"
+  },
+  "dependencies": {
+    "@tanstack/react-query": "5.108",
+    "@tauri-apps/api": "2.13",
+    "lucide-react": "1.96",
+    "react": "19.3",
+    "react-dom": "19.3",
+    "react-router": "8.5"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "@tailwindcss/vite": "4.3",
+    "@tauri-apps/cli": "2.13",
+    "@testing-library/jest-dom": "^8.0.0",
+    "@testing-library/react": "16.3",
+    "@testing-library/user-event": "14.6",
+    "@types/node": "^22.20.8",
+    "@types/react": "19.3",
+    "@types/react-dom": "19.3",
+    "@vitejs/plugin-react": "6.4",
+    "eslint": "^10.17.0",
+    "eslint-plugin-react-hooks": "7.1",
+    "jsdom": "^31.3.0",
+    "tailwindcss": "4.3",
+    "typescript": "6.0",
+    "typescript-eslint": "8.77",
+    "vite": "8.4",
+    "vitest": "5.1"
+  }
+}

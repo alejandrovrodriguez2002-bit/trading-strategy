@@ -1,0 +1,19 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "main",
+  "description": "La ventana principal solo puede usar los comandos de la aplicación y escuchar eventos",
+  "windows": ["main"],
+  "permissions": [
+    "core:event:allow-listen",
+    "core:event:allow-unlisten",
+    "allow-app-status",
+    "allow-create-vault",
+    "allow-recover-vault",
+    "allow-recovery-code",
+    "allow-retry-start",
+    "allow-get-overview",
+    "allow-get-settings",
+    "allow-save-settings",
+    "allow-get-about"
+  ]
+}
